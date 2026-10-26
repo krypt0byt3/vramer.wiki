@@ -64,3 +64,38 @@ batched serving (where each weight load amortizes over the batch). See
 
 > **Run-to-run variance:** absolute tok/s moves ~10–30% between runs on this
 > passthrough VM — compare rows *within* one run, not across runs.
+
+## Batched serving — does amortization rescue throughput?
+
+Single-stream decode re-streams every host-resident weight *per token*, so it is
+PCIe-bound. Decoding a **batch of B sequences in parallel** amortizes each weight
+load (one H2D) across all B sequences that use it that step — so this is where a
+throughput win, if any, should appear. Measured with `llama-batched-bench`
+(aggregate decode tok/s across B sequences); driver `benchmarks/run_batched.sh`,
+full tables + raw logs in
+[`docs/BENCHMARKS.md`](https://github.com/krypt0byt3/vramer/blob/master/docs/BENCHMARKS.md).
+
+**MoE Qwen1.5-MoE-A2.7B (7.9 GiB experts paged), aggregate decode tok/s:**
+
+| B | resident | cpu-offload | vramer / 512 MiB |
+|--:|--:|--:|--:|
+| 1 | 63.0 | 7.3 | 2.7 |
+| 2 | 106.8 | 8.8 | 3.5 |
+| 4 | 127.6 | 10.4 | 4.6 |
+| 8 | 146.1 | 13.0 | 6.5 |
+| 16 | 225.1 | 17.4 | 10.4 |
+
+VRAMER scales **3.9×** from B=1→16 (vs native 2.4×); the gap to native narrows
+2.8×→1.7× but never closes. **Bytes per generated token fall** with B — VRAMER/512
+1592→442 MiB, native 522→259 MiB — confirming amortization is real. Dense
+(Qwen2.5-0.5B) amortizes near-ideally: VRAMER bytes/token track **1/B** and at B=8
+equal native's, leaving only ~1.6× pager-bookkeeping overhead.
+
+**Verdict — partially.** Batching genuinely helps and VRAMER often scales faster in
+*ratio* than native. But native CPU-offload amortizes the *same* selective expert
+copy and moves ~1.7× fewer bytes, so it stays faster at every B and budget on this
+VM, and a larger MoE budget stops helping once B≥2 (the per-step working set
+overflows even 2 GiB). Output stays **byte-identical** to resident across the batch.
+The single-stream verdict is softened, not overturned: VRAMER's unambiguous
+throughput win still awaits a model that **cannot fit resident at all** — where
+native offload simply isn't an option. See [[Roadmap]].

@@ -23,18 +23,25 @@ bandwidth, or target a workload where you don't re-stream everything every token
    0.5 GiB budget, **byte-identical**, ~7.4% streamed/token (13.5× less than dense),
    hit-rate 36→70% with budget. Overlapping the scattered expert-slice transfers then
    recovered **+26–39% decode at tight budgets**. **Floor:** ~510–590 MiB of active
-   experts cross PCIe per token → ~20 tok/s hard ceiling for this 14 B model, and the
-   pager's staging hits only ~4/~12 GiB/s (→ item 3a). Full detail in [[Integrations]].
+   experts cross PCIe per token → ~20 tok/s hard ceiling for this 14 B model, set by
+   the ~5.7 GiB/s PCIe uplink itself (not pager software — see 3a). Full detail in
+   [[Integrations]].
 
 3. **Compression-on-wire (nvCOMP).** Since we're PCIe-bound, compressing weights
    ~2× before H2D and decompressing on-GPU is a near-direct 2× to effective
    bandwidth — hitting the exact bottleneck.
 
-3a. **Faster pager staging** *(surfaced by #2).* The page-granular path
-    (acquire→wait_on→D2D per page, single prefetch worker) achieves only ~4 GiB/s of
-    the A2's ~12 GiB/s wall. Multi-worker async staging + a page size matched to the
-    workload's natural unit (the ~1.8 MiB expert slice) should reclaim much of the
-    gap — the highest-leverage *core* follow-up.
+3a. ✅ **Faster pager staging** *(surfaced by #2 — investigated, honest negative).*
+    The hypothesis was that page-granular staging left the wire idle (a ~4 GiB/s
+    symptom). Added a **concurrent transfer-stream pool** (`PagerConfig::transfer_streams`,
+    `bench --transfer-streams`) so demand loads and prefetch workers issue H2D on
+    distinct streams. **No win on this A2/VM:** a *single* async stream already
+    saturates the ~5.7 GiB/s uplink once prefetch overlaps the source→pinned copy
+    (~5.5–5.7 GiB/s at 1, 2, or 4 streams); the ~4 GiB/s was a cold first-launch
+    outlier. Multiple same-direction H2D copies share one uplink and can't exceed it.
+    The knob is correct, zero-cost at default (1), and pays off only where one stream
+    can't fill the link (multi-rail / higher-bandwidth). **The bottleneck is the
+    physical link, not staging software → item #10.**
 
 ## Tier 2 — credibility and reach
 
@@ -43,8 +50,13 @@ bandwidth, or target a workload where you don't re-stream everything every token
 5. 🟢 **Honest comparative benchmarks.** *Done for llama.cpp* — see [[Benchmarks]].
    VRAMER vs `-ngl` vs native `-ot=CPU` vs resident on a dense and a MoE model:
    wins are correctness, a tunable VRAM ceiling, and MoE selectivity; it ties/loses
-   the PCIe wall for single-stream decode (expected). *Remaining:* DeepSpeed/FSDP
-   comparison and the batched-serving regime where the throughput case lives.
+   the PCIe wall for single-stream decode (expected). The **batched-serving** regime
+   is now measured too (see [[Benchmarks]] → "Batched serving"): per-step weight-load
+   amortization is real (aggregate tok/s scales with batch size, bytes/token fall —
+   dense ≈ 1/B, MoE sub-linearly as selectivity erodes), so batching *partially*
+   rescues the case but never overtakes native CPU-offload on this VM. The
+   unambiguous throughput win still awaits a model too big to fit resident at all.
+   *Remaining:* DeepSpeed/FSDP comparison and that too-big-to-fit regime.
 6. **GPUDirect Storage (cuFile) / `DevDaxSource`.** Stream straight from NVMe
    (bypassing host RAM) → "models larger than *RAM*," and the forward-looking CXL/PMEM
    tier story. `MemorySource` already abstracts the tier.
@@ -55,8 +67,11 @@ bandwidth, or target a workload where you don't re-stream everything every token
 8. **vLLM KV-connector experiment** (`OffloadingConnector` / `KVConnectorBase_V1`) —
    page the KV cache for long-context serving.
 9. **Auto-NUMA detection**; **TensorRT-LLM adapter**.
-10. **Hardware investigation** — the A2 rig measured ~5.7 vs nominal ~12 GiB/s H2D,
-    likely VM passthrough; bare metal may give a free ~2×.
+10. **Hardware investigation** *(now the clearest single-stream lever, per 3a).* The
+    A2 rig measured ~5.7 vs nominal ~12 GiB/s H2D, and 3a proved one stream already
+    saturates that ~5.7 — so the ceiling is the link, not the pager. Likely VM/QEMU
+    passthrough; bare metal (or PCIe ACS / relaxed-ordering tuning) may give a
+    near-free ~2× to every paged workload at once.
 
 ## If you do only three
 
