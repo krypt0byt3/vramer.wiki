@@ -15,6 +15,14 @@ changes the physics (every token re-streams the spilled weights). It helps when 
 model *slightly* exceeds VRAM, when you *batch*, for *MoE*, for *prefill*, and for
 *QLoRA*. See [[Performance and Tuning]].
 
+### Does the MoE case actually beat the dense wall?
+On *traffic*, yes — decisively. Measured on Qwen1.5-MoE-A2.7B, only ~7.4% of the
+expert set streams per token (13.5× less than paging it whole), so ~90% of the model
+stays on host through a 0.5 GiB budget with byte-identical output. On *wall-clock*,
+**not yet**: the current adapter pages experts synchronously, so decode is 3–8% of
+resident. The selectivity and correctness are proven; the speed needs async
+overlapped expert prefetch (on the [[Roadmap]]). See [[Integrations]] for the table.
+
 ### Why is my paged decode so much slower than resident?
 Because spilled weights are re-streamed every token at PCIe bandwidth. The measured
 reference point: 208 tok/s resident → 9.3 tok/s paged (Qwen2.5-0.5B, 206 MiB through

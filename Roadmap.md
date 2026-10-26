@@ -17,10 +17,14 @@ bandwidth, or target a workload where you don't re-stream everything every token
    0 → ~99%). See [[Performance and Tuning]]. *Remaining:* push the same
    layer-ahead overlap into the llama.cpp adapter itself (currently node-granular).
 
-2. 🔄 **A real MoE demo (Qwen-MoE / Mixtral).** *In progress.* The differentiated
-   story: only active experts stream per token, so the locality wall mostly doesn't
-   apply. The planner already models `moe_active_fraction`. A demo showing most of
-   the model on host at near-resident throughput is the headline result.
+2. 🟡 **A real MoE demo (Qwen1.5-MoE-A2.7B).** *Selectivity + correctness done;
+   speed pending.* The hook now pages **only the active experts** per token (from the
+   `MUL_MAT_ID` routing ids). Proven: ~90% of the model on host through a 0.5 GiB
+   budget, **byte-identical** output, ~7.4% of the expert set streamed/token (13.5×
+   less than dense-equivalent), hit-rate 36→70% with budget. **Not yet:** decode is
+   3–8% of resident because experts page *synchronously* with no overlap — closing
+   that is the adapter half of #1 (async double-buffered expert prefetch). Full
+   detail in [[Integrations]].
 
 3. **Compression-on-wire (nvCOMP).** Since we're PCIe-bound, compressing weights
    ~2× before H2D and decompressing on-GPU is a near-direct 2× to effective
@@ -49,6 +53,6 @@ bandwidth, or target a workload where you don't re-stream everything every token
 ## If you do only three
 
 **#1 (overlap)** to make the existing adapter respectable ✅, **#2 (MoE demo)** to
-prove the differentiated value 🔄, and **#5 (benchmark table)** to make the value
-legible. Those turn VRAMER from impressive plumbing into "here's exactly when and
-why you'd use it."
+prove the differentiated value 🟡 (selectivity + correctness proven; speed pending),
+and **#5 (benchmark table)** to make the value legible. Those turn VRAMER from
+impressive plumbing into "here's exactly when and why you'd use it."

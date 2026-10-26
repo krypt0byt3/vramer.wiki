@@ -38,6 +38,38 @@ Files: `vramer_llama_hook.{h,cpp}`, `llama_cpp_fork.patch`, `build_fork.sh`,
 > prefetch overlap, a real `ggml_backend_buffer_type` + scheduler hook) is on the
 > [[Roadmap]].
 
+## MoE expert paging (Qwen1.5-MoE-A2.7B)
+
+The differentiated case. The llama.cpp hook is **expert-aware**: for a 3-D expert
+stack (`blk.N.ffn_*_exps.weight`) it reads the token's routing ids from the split
+graph's `MUL_MAT_ID` node — exactly how llama.cpp selects experts — and pages
+**only the active experts' slices** from the GGUF. 2-D weights still page whole, so
+the dense demo is unchanged (re-verified byte-identical).
+
+Run it (`examples/llamacpp/README_MOE.md`): `GPU=0 bash examples/llamacpp/adapter/run_demo_moe.sh`.
+
+Measured on an A2 (greedy, 64 decode tokens); expert set on host = ~7.9 GiB (~90%
+of the model):
+
+| budget | peak VRAM | decode tok/s | % of resident | hit-rate | H2D traffic |
+|---|---|---|---|---|---|
+| resident (full offload) | 13946 MiB | 62.9 | 100% | — | — |
+| paged, 0.5 GiB | 8080 MiB | 3.0 | 4.8% | 50% | 74.9 GiB |
+| paged, 2 GiB | 9616 MiB | 3.8 | 6.1% | 60% | 54.2 GiB |
+| paged, 4 GiB | 11664 MiB | 5.3 | 8.4% | 70% | 36.5 GiB |
+
+**What's proven:** ~90% of the model kept on host through a 0.5 GiB budget,
+**byte-identical** output, only **7.4% of the expert set streamed per token**
+(13.5× less than paging the stack whole), and hit-rate climbing 36→70% with budget —
+real MoE cross-token locality (a dense paged model has ~0 reuse).
+
+**What's not there yet:** *speed.* Decode is 3–8% of resident because the adapter
+pages experts **synchronously with no compute/transfer overlap** — the active
+experts are still ~510 MiB/token of real H2D. Converting the proven *byte* advantage
+into a *speed* advantage needs async double-buffered expert prefetch overlapped with
+attention / shared-expert compute (see [[Roadmap]] #1/#2). The monotonic
+budget→hit-rate→throughput trend shows the headroom.
+
 ## QLoRA fine-tuning (skeleton)
 
 `docs/QLORA_ADAPTER.md` describes the natural fit: a frozen 4-bit base is read-only
