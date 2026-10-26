@@ -40,9 +40,11 @@ bandwidth, or target a workload where you don't re-stream everything every token
 
 4. **A proper `ggml_backend_buffer_type` + scheduler hook** to replace the env-flag
    adapter — usable by others without patching llama.cpp; the path to upstream interest.
-5. **Honest comparative benchmarks** vs `llama.cpp -ngl`, DeepSpeed ZeRO-Infinity,
-   and FSDP CPU-offload on identical hardware — a table showing where VRAMER wins and
-   where it ties the wall.
+5. 🟢 **Honest comparative benchmarks.** *Done for llama.cpp* — see [[Benchmarks]].
+   VRAMER vs `-ngl` vs native `-ot=CPU` vs resident on a dense and a MoE model:
+   wins are correctness, a tunable VRAM ceiling, and MoE selectivity; it ties/loses
+   the PCIe wall for single-stream decode (expected). *Remaining:* DeepSpeed/FSDP
+   comparison and the batched-serving regime where the throughput case lives.
 6. **GPUDirect Storage (cuFile) / `DevDaxSource`.** Stream straight from NVMe
    (bypassing host RAM) → "models larger than *RAM*," and the forward-looking CXL/PMEM
    tier story. `MemorySource` already abstracts the tier.
@@ -60,6 +62,6 @@ bandwidth, or target a workload where you don't re-stream everything every token
 
 **#1 (overlap)** to make the existing adapter respectable ✅, **#2 (MoE demo)** to
 prove the differentiated value 🟢 (selectivity + correctness proven; transfer overlap
-shipped, +26–39% at tight budgets; floor documented), and **#5 (benchmark table)** to
+shipped, +26–39% at tight budgets; floor documented), and **#5 (benchmark table)** ✅ to
 make the value legible. Those turn VRAMER from impressive plumbing into "here's
 exactly when and why you'd use it."

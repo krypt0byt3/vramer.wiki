@@ -18,6 +18,7 @@ not to replace one.
 - **[[Architecture]]** — the data path and how the pager works
 - **[[Performance and Tuning]]** — ⚠️ **read before you benchmark** — paging an oversized model is PCIe-bound; this explains exactly *when* VRAMER helps
 - **[[Integrations]]** — ggml-cuda, the llama.cpp adapter, QLoRA, the planner
+- **[[Benchmarks]]** — VRAMER vs `llama.cpp -ngl` / native CPU-offload (honest table)
 - **[[API Reference]]** — C++ API, C ABI, and the Python package
 - **[[Roadmap]]** — what's next and where the biggest leverage is
 - **[[FAQ]]** — honest limits and common questions

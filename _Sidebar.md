@@ -5,6 +5,7 @@
 - [Architecture](Architecture)
 - [Performance and Tuning](Performance-and-Tuning)
 - [Integrations](Integrations)
+- [Benchmarks](Benchmarks)
 - [API Reference](API-Reference)
 - [Roadmap](Roadmap)
 - [FAQ](FAQ)
