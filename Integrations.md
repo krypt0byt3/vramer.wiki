@@ -63,12 +63,26 @@ of the model):
 (13.5× less than paging the stack whole), and hit-rate climbing 36→70% with budget —
 real MoE cross-token locality (a dense paged model has ~0 reuse).
 
-**What's not there yet:** *speed.* Decode is 3–8% of resident because the adapter
-pages experts **synchronously with no compute/transfer overlap** — the active
-experts are still ~510 MiB/token of real H2D. Converting the proven *byte* advantage
-into a *speed* advantage needs async double-buffered expert prefetch overlapped with
-attention / shared-expert compute (see [[Roadmap]] #1/#2). The monotonic
-budget→hit-rate→throughput trend shows the headroom.
+**Speed — overlap shipped, floor documented.** The active experts of a token are a
+few scattered slices → several short runs. Originally each run paged with its own
+blocking sync; the hook now queues all runs on the paging stream back-to-back and
+blocks once, so the transfers pipeline. Byte-identical, same `bytes_h2d`:
+
+| budget | synchronous tok/s | overlapped tok/s | change |
+|---|---|---|---|
+| 512 MiB | 2.89 | **4.01** | **+39%** |
+| 2048 MiB | 3.85 | **4.86** | **+26%** |
+| 4096 MiB | ~6.7 | ~6.9 | ~0 (little left to hide) |
+
+The gain is largest at tight budgets (H2D-dominated) and vanishes at high hit-rate.
+**Two limits remain, honestly:** (1) ~510–590 MiB of active experts must cross PCIe
+per token → even at the ~12 GiB/s wall that's a **~20 tok/s absolute ceiling** for
+this 14 B model (~3× below the 62.9 resident path); (2) the pager's page-granular
+staging currently achieves only ~4 GiB/s of that wall — multi-worker async staging +
+expert-sized pages is the next core lever ([[Roadmap]] 3a). Intra-layer overlap with
+the same layer's compute isn't available here (recovering routing ids needs a backend
+sync that drains that layer first), and cross-layer prefetch is impossible by data
+dependency.
 
 ## QLoRA fine-tuning (skeleton)
 

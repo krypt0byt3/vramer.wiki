@@ -40,10 +40,10 @@ Measured on 2× A2 (Qwen2.5-0.5B Q4_K_M, 206 MiB FFN paged through 32 MiB):
   the strongest structural fit. **Measured** (Qwen1.5-MoE-A2.7B): ~90% of the model
   paged from host through a 0.5 GiB budget, byte-identical, only ~7.4% of the expert
   set streamed per token (13.5× less than paging it whole), with real cross-token
-  reuse (hit-rate 36→70% as the budget grows). *Caveat:* today's adapter pages
-  experts synchronously, so decode is still PCIe/stall-bound (3–8% of resident) until
-  expert prefetch is overlapped — the selectivity is proven; the speed is future work
-  (see [[Integrations]] and [[Roadmap]]).
+  reuse (hit-rate 36→70% as the budget grows). Overlapping the scattered expert
+  transfers lifts decode **+26–39% at tight budgets** (byte-identical). *Floor:*
+  ~510–590 MiB of active experts still cross PCIe per token, so even at the wire this
+  14 B model caps near ~20 tok/s; see [[Integrations]] and [[Roadmap]].
 - **Prefill / long-prompt processing.** Transfers amortize over many tokens at once.
 - **QLoRA fine-tuning.** The frozen 4-bit base is read-only and layer-ordered — an
   ideal paging pattern.

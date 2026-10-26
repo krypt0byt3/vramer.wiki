@@ -17,18 +17,24 @@ bandwidth, or target a workload where you don't re-stream everything every token
    0 → ~99%). See [[Performance and Tuning]]. *Remaining:* push the same
    layer-ahead overlap into the llama.cpp adapter itself (currently node-granular).
 
-2. 🟡 **A real MoE demo (Qwen1.5-MoE-A2.7B).** *Selectivity + correctness done;
-   speed pending.* The hook now pages **only the active experts** per token (from the
-   `MUL_MAT_ID` routing ids). Proven: ~90% of the model on host through a 0.5 GiB
-   budget, **byte-identical** output, ~7.4% of the expert set streamed/token (13.5×
-   less than dense-equivalent), hit-rate 36→70% with budget. **Not yet:** decode is
-   3–8% of resident because experts page *synchronously* with no overlap — closing
-   that is the adapter half of #1 (async double-buffered expert prefetch). Full
-   detail in [[Integrations]].
+2. 🟢 **A real MoE demo (Qwen1.5-MoE-A2.7B).** *Selectivity + correctness done;
+   speed improved, floor documented.* The hook pages **only the active experts** per
+   token (from the `MUL_MAT_ID` routing ids): ~90% of the model on host through a
+   0.5 GiB budget, **byte-identical**, ~7.4% streamed/token (13.5× less than dense),
+   hit-rate 36→70% with budget. Overlapping the scattered expert-slice transfers then
+   recovered **+26–39% decode at tight budgets**. **Floor:** ~510–590 MiB of active
+   experts cross PCIe per token → ~20 tok/s hard ceiling for this 14 B model, and the
+   pager's staging hits only ~4/~12 GiB/s (→ item 3a). Full detail in [[Integrations]].
 
 3. **Compression-on-wire (nvCOMP).** Since we're PCIe-bound, compressing weights
    ~2× before H2D and decompressing on-GPU is a near-direct 2× to effective
    bandwidth — hitting the exact bottleneck.
+
+3a. **Faster pager staging** *(surfaced by #2).* The page-granular path
+    (acquire→wait_on→D2D per page, single prefetch worker) achieves only ~4 GiB/s of
+    the A2's ~12 GiB/s wall. Multi-worker async staging + a page size matched to the
+    workload's natural unit (the ~1.8 MiB expert slice) should reclaim much of the
+    gap — the highest-leverage *core* follow-up.
 
 ## Tier 2 — credibility and reach
 
@@ -53,6 +59,7 @@ bandwidth, or target a workload where you don't re-stream everything every token
 ## If you do only three
 
 **#1 (overlap)** to make the existing adapter respectable ✅, **#2 (MoE demo)** to
-prove the differentiated value 🟡 (selectivity + correctness proven; speed pending),
-and **#5 (benchmark table)** to make the value legible. Those turn VRAMER from
-impressive plumbing into "here's exactly when and why you'd use it."
+prove the differentiated value 🟢 (selectivity + correctness proven; transfer overlap
+shipped, +26–39% at tight budgets; floor documented), and **#5 (benchmark table)** to
+make the value legible. Those turn VRAMER from impressive plumbing into "here's
+exactly when and why you'd use it."

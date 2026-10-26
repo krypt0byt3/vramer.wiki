@@ -45,7 +45,7 @@ Measured on **2× NVIDIA A2 (SM86)** in a QEMU/KVM VM:
 | `ggml_mul_mat` on CUDA, 138 MiB `output.weight` (q8_0) through a **72 MiB** budget | matches CPU reference to **max_abs_diff 1.49e-8** |
 | Qwen2.5-0.5B-Instruct Q4_K_M, 206 MiB of FFN weights through a **32 MiB** budget | **byte-identical** generation vs full-offload baseline |
 | Decode throughput, same model (resident vs paged) | **208 tok/s → 9.3 tok/s** (PCIe-bound — see [[Performance and Tuning]]) |
-| **MoE**: Qwen1.5-MoE-A2.7B, ~90% of the model (7.9 GiB experts) paged through a **0.5 GiB** budget | **byte-identical**; only **7.4%** of experts stream per token (13.5× less than dense) — selectivity proven, speed pending (see [[Integrations]]) |
+| **MoE**: Qwen1.5-MoE-A2.7B, ~90% of the model (7.9 GiB experts) paged through a **0.5 GiB** budget | **byte-identical**; only **7.4%** of experts stream per token (13.5× less than dense); transfer-overlap gives **+26–39%** decode at tight budgets (see [[Integrations]]) |
 
 ## License
 
