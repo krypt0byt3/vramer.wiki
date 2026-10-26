@@ -58,7 +58,17 @@ Measured on 2× A2 (Qwen2.5-0.5B Q4_K_M, 206 MiB FFN paged through 32 MiB):
    LRU's ~0% reuse into hit-rate ≈ resident fraction.
 5. **Pinned source** — direct DMA, skips staging. *Small* gain when you're
    PCIe-bound rather than copy-bound (≈3% on the A2).
-6. **Prefetch** — overlaps H2D with compute; hides latency you'd otherwise stall on.
+6. **Prefetch / compute overlap** — `--prefetch-workers N --prefetch-ahead K` keeps
+   the next pages loading while the current page computes, so the demand `acquire`
+   hits instead of stalling on a cold transfer. **Measured** (8 GiB source / 4 GiB
+   budget, cyclic scan, 2× A2): against a *blocking* consumer (`--sync-per-page`)
+   overlap is ~**2×** (2.6 → 5.7 GiB/s, 3.0 s → 1.41 s); against a consumer that
+   *already* pipelines it's neutral on wall-clock because the scan is already at the
+   PCIe wire ceiling (1.41 s = 8 GiB ÷ 5.7 GiB/s) — but it still raises the demand
+   hit rate from **0% to ~99%**, moving source-read and H2D off the demand thread.
+   *Takeaway:* overlap's wall-clock payoff is large exactly when your consumer
+   serializes transfer and compute (the adapter's blocking-gather pathology), and
+   free-but-neutral once you're bandwidth-bound.
 7. **Multi-GPU / NVLink** — more aggregate bandwidth.
 
 **Page size:** 64 MiB was the sweet spot on the A2 — large enough to amortize

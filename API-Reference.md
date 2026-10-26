@@ -70,7 +70,11 @@ with Pager(src, gpu=0, vram_budget=64 << 20, eviction=EvictionPolicy.MRU) as p:
 - `probe [--emit-profile]` — real H2D/D2H bandwidth (schema `vramer-hw-profile/1`)
 - `plan` — streaming-cost estimate (`--matrix`, `--pcie-sweep`, `--quant`,
   `--pinned/--pageable`, `--bandwidth`, `--gpus`)
-- `bench [--gpus 0,1] [--eviction lru|mru] [--compute-reps N]`
+- `bench [--gpus 0,1] [--eviction lru|mru] [--compute-reps N]
+  [--prefetch-workers N] [--prefetch-ahead N] [--sync-per-page]`
+  — `--sync-per-page` drains the compute stream before each acquire, modelling a
+  naive blocking consumer; it defeats overlap, so it's the baseline you measure the
+  prefetch/compute-overlap win *against* (see [[Performance and Tuning]]).
 - `--version`, `--help`
 
 ## Install / packaging
