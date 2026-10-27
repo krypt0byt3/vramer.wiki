@@ -96,6 +96,35 @@ equal native's, leaving only ~1.6× pager-bookkeeping overhead.
 copy and moves ~1.7× fewer bytes, so it stays faster at every B and budget on this
 VM, and a larger MoE budget stops helping once B≥2 (the per-step working set
 overflows even 2 GiB). Output stays **byte-identical** to resident across the batch.
-The single-stream verdict is softened, not overturned: VRAMER's unambiguous
-throughput win still awaits a model that **cannot fit resident at all** — where
-native offload simply isn't an option. See [[Roadmap]].
+The single-stream verdict is softened, not overturned: VRAMER's clearest win is a
+model that **cannot fit resident at all** — see the next section.
+
+## Too big to fit — Qwen2.5-32B Q4_K_M (18.5 GiB) on a 15 GiB A2
+
+A model whose weights (18.5 GiB) exceed the whole card (15356 MiB). Same GPU, greedy
+decode, 48 tokens, each timed row ×2. Driver `examples/llamacpp/run_demo_bigmodel.sh`;
+writeup `examples/llamacpp/README_BIGMODEL.md`.
+
+| config | fits? | tok/s | peak VRAM | byte-identical |
+|---|:--:|--:|--:|:--:|
+| full offload `-ngl 99` | **OOM** | — | fails @ 18508 MiB | — |
+| native partial `-ngl 49` | ✅ | 0.98–1.00 | ~14.8 GiB (≈ whole card) | ✅ |
+| native cpu-offload (`-ot FFN=CPU`) | ✅ | 0.33 | ~3.9 GiB | ✅ |
+| vramer / 4 GiB budget | ✅ | 0.29–0.32 | 7.9 GiB | ✅ |
+| vramer / 8 GiB budget | ✅ | **0.43** | 12.0 GiB | ✅ |
+
+The FFN set VRAMER pages is **15.7 GiB — itself larger than the entire card** —
+served through a 4 or 8 GiB window at a 72–83% hit rate.
+
+**Honest interpretation.** "Impossible without VRAMER" is **false**: only *full*
+offload OOMs; llama.cpp's own partial offload (`-ngl 49` or `-ot …=CPU`) runs the 32B
+fine. VRAMER does **not** win raw throughput (native `-ngl 49` is ~3× faster, but it
+pins ~100% of the card) and does **not** win minimum footprint (native cpu-offload
+sits at ~3.9 GiB). VRAMER owns the **middle**: it is the only option that runs this
+over-card model at a peak VRAM **you name** (7.9 or 12.0 GiB), byte-identical, and
+because it caches hot FFN pages rather than re-copying blindly, **vramer/8 GiB
+(0.43 tok/s) beats native cpu-offload (0.33) by ~30%** at the VRAM it's allowed to
+use. Pick `-ngl 49` for fastest decode if you can spend the whole card; native
+cpu-offload for smallest footprint with no knob; VRAMER when you must cap VRAM below
+what the only-fitting `-ngl K` needs yet want more speed than blind offload. See
+[[Roadmap]].

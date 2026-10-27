@@ -27,9 +27,16 @@ bandwidth, or target a workload where you don't re-stream everything every token
    the ~5.7 GiB/s PCIe uplink itself (not pager software — see 3a). Full detail in
    [[Integrations]].
 
-3. **Compression-on-wire (nvCOMP).** Since we're PCIe-bound, compressing weights
-   ~2× before H2D and decompressing on-GPU is a near-direct 2× to effective
-   bandwidth — hitting the exact bottleneck.
+3. 🔴 **Compression-on-wire (nvCOMP). RESOLVED — honest negative.** The premise
+   (weights compress ~2× → ~2× effective bandwidth) does not survive measurement on
+   real tensor bytes. **Q4_K_M is incompressible (~1.02×)** — already near entropy, so
+   #3 is dead for the quantized production models — and **BF16 tops out ~1.23–1.28×**,
+   below the 1.3× go/no-go bar. Worse, on the A2 the nvCOMP GPU decompressor (GDeflate
+   ~3.4 GB/s) runs *slower* than the ~5.7 GiB/s link, so decode just becomes the new
+   bottleneck: every codec is a wash or a net loss (`min(link×ratio, decode)` <
+   baseline). Realistic ceiling ≈ 1.25×, fp16/bf16 only, and only on a GPU whose
+   decode rate ≫ PCIe — strictly worse and narrower than #10's free ~2×. See
+   `docs/COMPRESSION.md` and `benchmarks/compression/`. **Shelved for quantized VRAMER.**
 
 3a. ✅ **Faster pager staging** *(surfaced by #2 — investigated, honest negative).*
     The hypothesis was that page-granular staging left the wire idle (a ~4 GiB/s
@@ -55,8 +62,13 @@ bandwidth, or target a workload where you don't re-stream everything every token
    amortization is real (aggregate tok/s scales with batch size, bytes/token fall —
    dense ≈ 1/B, MoE sub-linearly as selectivity erodes), so batching *partially*
    rescues the case but never overtakes native CPU-offload on this VM. The
-   unambiguous throughput win still awaits a model too big to fit resident at all.
-   *Remaining:* DeepSpeed/FSDP comparison and that too-big-to-fit regime.
+   **too-big-to-fit regime** is now measured too (see [[Benchmarks]] → "Too big to
+   fit"): Qwen2.5-32B Q4_K_M (18.5 GiB) on a 15 GiB A2 — *full* offload OOMs, but
+   native partial offload still runs it, so "impossible without VRAMER" is **false**.
+   The honest win is narrower and real: VRAMER runs the over-card model at a peak VRAM
+   **you name** (byte-identical) and, by caching hot pages, **beats blind CPU-offload
+   by ~30%** at a fixed sub-card cap. *Remaining:* DeepSpeed/FSDP comparison, and a
+   model too big for host **RAM** (→ #6, GPUDirect/NVMe).
 6. **GPUDirect Storage (cuFile) / `DevDaxSource`.** Stream straight from NVMe
    (bypassing host RAM) → "models larger than *RAM*," and the forward-looking CXL/PMEM
    tier story. `MemorySource` already abstracts the tier.
@@ -67,11 +79,13 @@ bandwidth, or target a workload where you don't re-stream everything every token
 8. **vLLM KV-connector experiment** (`OffloadingConnector` / `KVConnectorBase_V1`) —
    page the KV cache for long-context serving.
 9. **Auto-NUMA detection**; **TensorRT-LLM adapter**.
-10. **Hardware investigation** *(now the clearest single-stream lever, per 3a).* The
-    A2 rig measured ~5.7 vs nominal ~12 GiB/s H2D, and 3a proved one stream already
-    saturates that ~5.7 — so the ceiling is the link, not the pager. Likely VM/QEMU
-    passthrough; bare metal (or PCIe ACS / relaxed-ordering tuning) may give a
-    near-free ~2× to every paged workload at once.
+10. **Hardware investigation** *(the clearest bandwidth lever — both software levers
+    are exhausted).* 3a (more transfer streams) and #3 (compression) both dead-ended at
+    the same ~5.7 GiB/s wall: one stream already saturates it, and quantized weights
+    don't compress. So the ceiling is the physical link, not the pager. The A2 rig
+    measured ~5.7 vs nominal ~12 GiB/s H2D — likely VM/QEMU passthrough; bare metal (or
+    PCIe ACS / relaxed-ordering tuning) may give a near-free ~2× to **every** paged
+    workload at once, with no decode cost.
 
 ## If you do only three
 
