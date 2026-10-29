@@ -80,8 +80,14 @@ bandwidth, or target a workload where you don't re-stream everything every token
    cache (~5.5 GiB/s); the pager extracts ~96% of the device's cold read bandwidth,
    so the win is **correctness + a bounded footprint for a >RAM working set**, not
    throughput. Numbers are a floor from a shared, contended SATA SSD. See
-   [Benchmarks](Benchmarks) and `docs/LARGER_THAN_RAM.md`. *Remaining:* **GPUDirect
-   Storage (cuFile)** to stream NVMe→GPU without the page-cache/staging bounce (needs
+   [Benchmarks](Benchmarks) and `docs/LARGER_THAN_RAM.md`. Now also demonstrated
+   end-to-end on a **real LLM**: Qwen2.5-72B-Instruct F16 (**135.9 GiB, 1.73× host
+   RAM**) generates byte-identical text with its 131 GiB weight set paged through a
+   4 GiB VRAM budget *and* the process confined to an enforced 24 GiB cgroup
+   host-RAM cap (native mmap also runs a >RAM model via page-cache thrash — the win
+   is the doubly-bounded, tunable footprint, not throughput; disk-bound ~0.0015
+   tok/s on SATA). See `examples/llamacpp/README_LARGER_THAN_RAM.md`. *Remaining:*
+   **GPUDirect Storage (cuFile)** to stream NVMe→GPU without the page-cache/staging bounce (needs
    bare metal + NVMe; a QEMU VM won't do true P2P DMA), and a `DevDaxSource` for the
    CXL/PMEM tier. `MemorySource` already abstracts the tier.
 
