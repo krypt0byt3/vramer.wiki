@@ -68,10 +68,22 @@ bandwidth, or target a workload where you don't re-stream everything every token
    The honest win is narrower and real: VRAMER runs the over-card model at a peak VRAM
    **you name** (byte-identical) and, by caching hot pages, **beats blind CPU-offload
    by ~30%** at a fixed sub-card cap. *Remaining:* DeepSpeed/FSDP comparison, and a
-   model too big for host **RAM** (→ #6, GPUDirect/NVMe).
-6. **GPUDirect Storage (cuFile) / `DevDaxSource`.** Stream straight from NVMe
-   (bypassing host RAM) → "models larger than *RAM*," and the forward-looking CXL/PMEM
-   tier story. `MemorySource` already abstracts the tier.
+   model too big for host **RAM** (→ #6, now demonstrated).
+6. 🟢 **Larger-than-RAM disk tier.** *Correctness demonstrated; GPUDirect Storage
+   still the open throughput step.* The existing `MmapFileSource` pages a **120 GiB**
+   backing file — larger than this box's 78 GiB RAM, so it cannot be loaded natively
+   at all — through a 4 GiB VRAM budget on a 15 GiB A2, byte-verified (checksum
+   matches across every page-size/prefetch config; new ctest `file_source` does full
+   every-byte verification incl. reload-after-eviction). Honest finding: this path
+   (disk → page cache → pinned staging → GPU) is **disk-bound at SATA-SSD speed
+   (~0.4 GiB/s cold)**, ~14× slower than the same store served warm from the page
+   cache (~5.5 GiB/s); the pager extracts ~96% of the device's cold read bandwidth,
+   so the win is **correctness + a bounded footprint for a >RAM working set**, not
+   throughput. Numbers are a floor from a shared, contended SATA SSD. See
+   [Benchmarks](Benchmarks) and `docs/LARGER_THAN_RAM.md`. *Remaining:* **GPUDirect
+   Storage (cuFile)** to stream NVMe→GPU without the page-cache/staging bounce (needs
+   bare metal + NVMe; a QEMU VM won't do true P2P DMA), and a `DevDaxSource` for the
+   CXL/PMEM tier. `MemorySource` already abstracts the tier.
 
 ## Tier 3 — research bets
 
